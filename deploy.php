@@ -70,11 +70,11 @@ task('artisan:evote:cache', function () {
     echo run('php artisan evote:cache');
 });
 
-// Lock the folder, not only the file: any later `config:cache` (e.g. after an .env change) rewrites
+// Lock the folder, not only the file (files we do not own are covered by the folder lock alone): any later `config:cache` (e.g. after an .env change) rewrites
 // config.php from the folder's default ACL, so a file-level chmod does not survive. config.php holds
 // every secret from .env (SMTP password, API tokens), so no other account on the host may read it.
 const LOCK_CACHE_DIR = 'setfacl -m u:{{fpm_user}}:rx,o::--- %1$s && setfacl -d -m u:{{fpm_user}}:rx,o::--- %1$s'
-    . ' && for f in %1$s/*.php; do if [ -f "$f" ]; then setfacl -m u:{{fpm_user}}:r,o::--- "$f" || exit 1; fi; done';
+    . ' && for f in %1$s/*.php; do if [ -f "$f" ] && [ -O "$f" ]; then setfacl -m u:{{fpm_user}}:r,o::--- "$f" || exit 1; fi; done';
 
 task('secure:config-cache', function () {
     if (! has('fpm_user')) {
