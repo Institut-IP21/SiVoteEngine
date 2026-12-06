@@ -67,7 +67,7 @@ task('bun:production', function () {
 
 task('artisan:evote:cache', function () {
     cd('{{release_or_current_path}}');
-    echo run('php artisan evote:cache');
+    echo run('umask 027 && php artisan evote:cache'); // 027: cache files never get an "other" bit
 });
 
 // Lock the folder, not only the file (files we do not own are covered by the folder lock alone): any later `config:cache` (e.g. after an .env change) rewrites
