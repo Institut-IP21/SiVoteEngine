@@ -42,6 +42,7 @@ host('production')
         return env('DEPLOY_DIRECTORY_PRODUCTION');
     })
     ->set('shared_files', ['.env', 'etc/nginx.conf'])
+    ->set('fpm_user', 'engine') // the PHP-FPM pool user; the only account besides deploy that may read bootstrap/cache
     ->set('shared_dirs', ['storage']);
 
 task('deploy', [
@@ -69,9 +70,23 @@ task('artisan:evote:cache', function () {
     echo run('php artisan evote:cache');
 });
 
+// Lock the folder, not only the file: any later `config:cache` (e.g. after an .env change) rewrites
+// config.php from the folder's default ACL, so a file-level chmod does not survive. config.php holds
+// every secret from .env (SMTP password, API tokens), so no other account on the host may read it.
+const LOCK_CACHE_DIR = 'setfacl -m u:{{fpm_user}}:rx,o::--- %1$s && setfacl -d -m u:{{fpm_user}}:rx,o::--- %1$s'
+    . ' && for f in %1$s/*.php; do if [ -f "$f" ]; then setfacl -m u:{{fpm_user}}:r,o::--- "$f" || exit 1; fi; done';
+
 task('secure:config-cache', function () {
-    $f = '{{release_path}}/bootstrap/cache/config.php';
-    run("if [ -f $f ]; then chgrp {{http_user}} $f && chmod 640 $f || echo 'WARNING: config cache left unrestricted'; fi");
+    if (! has('fpm_user')) {
+        warning('fpm_user is not set for this host: bootstrap/cache left readable by other accounts');
+        return;
+    }
+    run(sprintf(LOCK_CACHE_DIR, '{{release_path}}/bootstrap/cache'));
+});
+
+// One-off for releases deployed before the lock existed: `dep secure:config-cache:all production`.
+task('secure:config-cache:all', function () {
+    run('for d in {{deploy_path}}/releases/*/bootstrap/cache; do ' . sprintf(LOCK_CACHE_DIR, '"$d"') . ' && echo "locked $d"; done');
 });
 
 // After the atomic symlink flip, php-fpm workers keep resolving `current` to the
